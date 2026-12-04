@@ -131,13 +131,14 @@ def test_a_marked_value_a_secret_element_and_a_typed_secret_never_reach_the_expo
     assert "enter_text //input[@type=password] <redacted>" in messages
 
 
-def test_a_failed_typed_secret_the_screen_echoes_never_reaches_the_export(tmp_path, monkeypatch):
-    echo = {"text": "typed zq9", "act": [], "bounds": [0, 0, 10, 10], "loc": "//p", "extra": {"class": "text"}}
+@pytest.mark.parametrize("typed", ["zq9", "ab<redacted>9"])
+def test_a_failed_typed_secret_the_screen_echoes_never_reaches_the_export(tmp_path, monkeypatch, typed):
+    echo = {"text": f"typed {typed}", "act": [], "bounds": [0, 0, 10, 10], "loc": "//p", "extra": {"class": "text"}}
     monkeypatch.setattr(live, "read_screen", lambda _keywords, png=None: [echo])
     ctrl = _controller(tmp_path, {"enter_text": _types_unless_password})
-    ctrl.run_keyword("enter_text //input[@type='password'] zq9")
+    ctrl.run_keyword(f"enter_text //input[@type='password'] {typed}")
 
-    assert "zq9" not in Path(ctrl.export()).read_text()
+    assert typed not in Path(ctrl.export()).read_text()
 
 
 def test_an_export_goes_to_the_folder_a_person_names(tmp_path):
