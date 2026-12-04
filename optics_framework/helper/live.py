@@ -1375,6 +1375,7 @@ class LiveController:
         masking, and the screen the keyword left is read once it ran.
         """
         if secret:
+            self.trace.typed_secrets.add(secret)
             params = [_mask_typed(param, secret) for param in params]
             raw = " ".join([keyword, *params])
         ok = result.status is ActionStatus.PASS
