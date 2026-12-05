@@ -104,6 +104,20 @@ class TestHandlerActions:
         assert llm.calls == 1
 
 
+class TestTurnScreens:
+    def test_a_turn_keeps_the_screen_its_keyword_left_not_the_one_before(self):
+        welcome = [{"label": "Welcome", "cls": "TextView", "bounds": [0, 0, 10, 10]}]
+        login = [{"label": "Login", "cls": "TextView", "bounds": [0, 0, 10, 10]}]
+        screens = iter([welcome, login, login])
+        llm = FakeLLM([{"action": "keyword", "keyword": "scroll", "params": ["down"], "completed": False, "reason": "reveal"},
+                       {"action": "give_up", "reason": "stop"}])
+        res = AISelfHealHandler(llm, FakeExecutor(), _catalog).heal(_ctx(), _shots, _no_ps, lambda: next(screens))
+        scroll = res.turns[0].screen
+
+        assert '"Login"' in scroll
+        assert '"Welcome"' not in scroll
+
+
 class TestSuggestedSteps:
     def test_budget_exhausted_reports_passed_steps_uncurated(self):
         llm = FakeLLM([

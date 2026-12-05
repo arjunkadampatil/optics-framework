@@ -343,18 +343,19 @@ class AISelfHealHandler:
     def _run_action(
         self, action: HealAction, ctx: HealContext, attempted: list[str], succeeded: list[tuple[str, list[str]]],
         heal_log: list[str], turns: list[trajectory.HealTurn] | None = None, screen: str = "",
+        snapshot_provider: SnapshotProvider | None = None,
     ) -> HealResult | None:
         turn = _turn(action, screen)
         try:
             outcome = self._dispatch(action, ctx)
         except Exception as exc:  # noqa: BLE001 - a keyword error ends the heal cleanly
-            _keep(turns, replace(turn, ok=False, note=f"Keyword failed: {exc}"))
+            _keep(turns, replace(turn, ok=False, note=f"Keyword failed: {exc}", screen=self._screen_after(snapshot_provider, turns, screen)))
             return HealResult(False, action=action, message=f"Keyword failed: {exc}")
 
         line = keyword_line(action.keyword, action.params)
         attempted.append(line)
         heal_log.append(f"{line} -> {'PASS' if outcome.ok else 'FAIL'}")
-        _keep(turns, replace(turn, ok=outcome.ok, note=outcome.message))
+        _keep(turns, replace(turn, ok=outcome.ok, note=outcome.message, screen=self._screen_after(snapshot_provider, turns, screen)))
         if outcome.ok:
             succeeded.append((action.keyword, list(action.record_params or action.params)))
         if outcome.done:
@@ -416,7 +417,15 @@ class AISelfHealHandler:
 
         return self._run_action(
             complete_on_target(action, ctx, refs, catalog), ctx, attempted, succeeded, heal_log, turns, screen,
+            snapshot_provider,
         )
+
+    def _screen_after(self, snapshot_provider: SnapshotProvider | None, turns: list[trajectory.HealTurn] | None, before: str) -> str:
+        """The screen a keyword left, for the trace; the earlier one when nothing is being traced or no reader is given."""
+        if turns is None or snapshot_provider is None:
+            return before
+        rows = self._safe_call(snapshot_provider)
+        return screen_snapshot.render_rows(screen_snapshot.RefTable().snapshot(rows)) if rows is not None else "screen: unreadable"
 
     def _bound(
         self, action: HealAction, ctx: HealContext, refs: screen_snapshot.RefTable, catalog: List[HealKeywordSpec],
