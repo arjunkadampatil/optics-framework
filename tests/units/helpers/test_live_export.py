@@ -131,14 +131,43 @@ def test_a_marked_value_a_secret_element_and_a_typed_secret_never_reach_the_expo
     assert "enter_text //input[@type=password] <redacted>" in messages
 
 
-@pytest.mark.parametrize("typed", ["zq9", "ab<redacted>9"])
-def test_a_failed_typed_secret_the_screen_echoes_never_reaches_the_export(tmp_path, monkeypatch, typed):
-    echo = {"text": f"typed {typed}", "act": [], "bounds": [0, 0, 10, 10], "loc": "//p", "extra": {"class": "text"}}
+def test_a_secret_a_keyword_returns_as_json_is_written_as_redacted(tmp_path):
+    secret = 'pa"ss-word'
+    elements = ElementData(elements={"password": [secret]}, secrets={secret})
+    ctrl = _controller(tmp_path, {"get_text": lambda element: json.dumps({"value": secret})}, elements)
+    ctrl.run_keyword("get_text //p")
+
+    (*_, read) = _exported(ctrl)["steps"]
+
+    assert 'result: {"value": "<redacted>"}' in read["observation"]["results"][0]["content"]
+
+
+@pytest.mark.parametrize("typed,value", [("zq9", "zq9"), ("ab<redacted>9", "ab<redacted>9"), ("${pin}", "zq9")])
+def test_a_failed_typed_secret_the_screen_echoes_never_reaches_the_export(tmp_path, monkeypatch, typed, value):
+    echo = {"text": f"typed {value}", "act": [], "bounds": [0, 0, 10, 10], "loc": "//p", "extra": {"class": "text"}}
     monkeypatch.setattr(live, "read_screen", lambda _keywords, png=None: [echo])
-    ctrl = _controller(tmp_path, {"enter_text": _types_unless_password})
+    ctrl = _controller(tmp_path, {"enter_text": _types_unless_password}, ElementData(elements={"pin": [value]}))
     ctrl.run_keyword(f"enter_text //input[@type='password'] {typed}")
 
-    assert typed not in Path(ctrl.export()).read_text()
+    assert value not in Path(ctrl.export()).read_text()
+
+
+@pytest.mark.parametrize("unexpandable", ["", " ${undefined}"])
+def test_a_keyword_on_a_screen_that_cannot_be_read_is_exported_without_what_it_would_type(
+    tmp_path, monkeypatch, unexpandable,
+):
+    def unreadable(_keywords, png=None):
+        raise OpticsError(Code.E0305, message="the camera does not see the screen")
+    monkeypatch.setattr(live, "read_screen", unreadable)
+    typed = []
+    ctrl = _controller(tmp_path, {"enter_text": lambda element, text, event_name=None: typed.append(text)})
+
+    result = ctrl.run_keyword(f"enter_text //name zq9{unexpandable}")
+    document = _exported(ctrl)
+
+    assert (result.status, typed) == (live.ActionStatus.FAIL, [])
+    assert "zq9" not in json.dumps(document)
+    assert "tool_calls" not in document["steps"][-1]
 
 
 def test_an_export_goes_to_the_folder_a_person_names(tmp_path):
